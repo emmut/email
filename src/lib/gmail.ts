@@ -648,15 +648,27 @@ export function folderCountsQuery(accountId = gmailAccountId()) {
     queryKey: ['gmail', accountId, 'counts'],
     queryFn: async (): Promise<Record<string, number>> => {
       try {
-        const [inbox, drafts, junk] = await Promise.all([
+        const [inbox, drafts, junk, labels] = await Promise.all([
           gmail<Label>('/labels/INBOX', undefined, accountId),
           gmail<Label>('/labels/DRAFT', undefined, accountId),
           gmail<Label>('/labels/SPAM', undefined, accountId),
+          gmail<{ labels: Label[] }>('/labels', undefined, accountId),
         ]);
+        // labels.list omits counts; fetch each user label's full resource.
+        // These totals cover all tagged mail, including mail outside the
+        // locally cached 50-message lists.
+        const tags = await Promise.all(
+          labels.labels
+            .filter((label) => label.type === 'user')
+            .map((label) =>
+              gmail<Label>(`/labels/${encodeURIComponent(label.id)}`, undefined, accountId),
+            ),
+        );
         const counts = {
           inbox: inbox.messagesUnread ?? 0,
           drafts: drafts.messagesTotal ?? 0,
           junk: junk.messagesUnread ?? 0,
+          ...Object.fromEntries(tags.map((tag) => [tagFolderId(tag.id), tag.messagesUnread ?? 0])),
         };
         cachePut(`gmail:${accountId}:counts`, counts);
         return counts;

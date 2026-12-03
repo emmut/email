@@ -15,6 +15,7 @@ import {
   removeGmailFromCache,
   setMessageTag,
   tagFolderId,
+  tagIdFromFolder,
   trashMessage,
   type Tag,
 } from '@/lib/gmail';
@@ -200,8 +201,23 @@ export function useMailActions(onRemoved?: (id: string) => void) {
           : old?.filter((m) => m.id !== id),
       );
 
-      // Optimistic badge counts: drafts counts totals, inbox/junk count unread.
-      if (folder && mail) {
+      // Tag membership survives archive/trash/junk. Only read state changes
+      // and permanent deletion affect every tag's unread total.
+      if (mail && (action === 'read' || action === 'unread' || action === 'delete')) {
+        const delta = countDelta(action, 'tag', mail.read);
+        queryClient.setQueryData<Record<string, number>>(['gmail', accountId, 'counts'], (old) => {
+          if (!old || delta === 0) return old;
+          const next = { ...old };
+          for (const labelId of mail.labelIds) {
+            const key = tagFolderId(labelId);
+            if (key in next) next[key] = Math.max(0, next[key] + delta);
+          }
+          return next;
+        });
+      }
+
+      // Optimistic system badges: drafts counts totals, inbox/junk count unread.
+      if (folder && !tagIdFromFolder(folder) && mail) {
         const delta = countDelta(action, folder, mail.read);
         if (delta !== 0) {
           queryClient.setQueryData<Record<string, number>>(['gmail', accountId, 'counts'], (old) =>
@@ -378,6 +394,7 @@ export function useTagActions() {
     onSuccess: () => {
       // Reconcile tag folder lists (newly tagged mail appears there).
       queryClient.invalidateQueries({ queryKey: ['gmail', accountId, 'list'] });
+      queryClient.invalidateQueries({ queryKey: ['gmail', accountId, 'counts'] });
     },
   });
 

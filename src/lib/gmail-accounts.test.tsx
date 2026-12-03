@@ -52,6 +52,44 @@ beforeEach(() => {
 });
 
 describe('Gmail account isolation', () => {
+  it('fetches full unread tag totals and caches them with system folder counts', async () => {
+    vi.mocked(fetch).mockImplementation(async (url) => {
+      const path = new URL(String(url)).pathname;
+      if (path.endsWith('/labels')) {
+        return response({
+          labels: [
+            { id: 'INBOX', name: 'Inbox', type: 'system' },
+            { id: 'Label_1', name: 'Work', type: 'user' },
+            { id: 'Label_2', name: 'Travel', type: 'user' },
+          ],
+        });
+      }
+      const totals: Record<string, object> = {
+        INBOX: { messagesUnread: 5 },
+        DRAFT: { messagesTotal: 8, messagesUnread: 1 },
+        SPAM: { messagesUnread: 2 },
+        Label_1: { id: 'Label_1', messagesUnread: 67, messagesTotal: 120 },
+        Label_2: { id: 'Label_2' },
+      };
+      return response(totals[path.split('/').slice(-1)[0]]);
+    });
+    const counts = await client().fetchQuery(folderCountsQuery('tag-account'));
+    expect(counts).toEqual({ inbox: 5, drafts: 8, junk: 2, 'tag:Label_1': 67, 'tag:Label_2': 0 });
+    expect(cachePut).toHaveBeenCalledWith('gmail:tag-account:counts', counts);
+    expect(fetch).toHaveBeenCalledTimes(6);
+    for (const [, init] of vi.mocked(fetch).mock.calls) {
+      expect(init?.headers).toEqual({ Authorization: 'Bearer token-tag-account' });
+    }
+  });
+
+  it('retains cached tag counts when offline', async () => {
+    const counts = { inbox: 3, 'tag:Label_1': 67 };
+    vi.mocked(fetch).mockRejectedValue(new Error('offline'));
+    vi.mocked(cacheGet).mockResolvedValueOnce(counts);
+    expect(await client().fetchQuery(folderCountsQuery('offline-tags'))).toEqual(counts);
+    expect(cacheGet).toHaveBeenCalledWith('gmail:offline-tags:counts');
+  });
+
   it('keeps all account data separate, including immutable queries', async () => {
     const queries = [
       profileQuery,
