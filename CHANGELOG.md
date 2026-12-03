@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.3.0-alpha](https://github.com/emmut/email/compare/v0.2.2-alpha...v0.3.0-alpha) (2026-12-03)
+
+
+### Features
+
+* show unread email counts for tags ([8f2932a](https://github.com/emmut/email/commit/8f2932af170f061f5165a7d8b4a25c9aeb6933f1))
+
+
+### Bug Fixes
+
+* constrain compose modal to viewport height ([8a93b5a](https://github.com/emmut/email/commit/8a93b5a5a8dc85dbfadde2faeeae0a3d81eb307a))
+
 ## [0.2.2-alpha](https://github.com/emmut/email/compare/v0.2.1-alpha...v0.2.2-alpha) (2026-11-20)
 
 
