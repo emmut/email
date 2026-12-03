@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
@@ -32,12 +32,12 @@ vi.mock('@/hooks/use-mobile', () => ({
 }));
 vi.mock('@tanstack/react-router', () => ({ useNavigate: () => vi.fn() }));
 
-function renderSidebar({ expanded = false, tags = true } = {}) {
+function renderSidebar({ expanded = false, tags = true, counts = {} } = {}) {
   const client = new QueryClient({
     defaultOptions: { queries: { staleTime: Infinity, retry: false } },
   });
   client.setQueryData(['gmail', 'a1', 'profile'], {});
-  client.setQueryData(['gmail', 'a1', 'counts'], {});
+  client.setQueryData(['gmail', 'a1', 'counts'], counts);
   client.setQueryData(['gmail', 'a1', 'avatar'], '');
   client.setQueryData(
     ['gmail', 'a1', 'tags'],
@@ -72,6 +72,25 @@ beforeEach(() => {
 });
 
 describe('collapsed sidebar collections', () => {
+  it('shows unread counts beside tags in the expanded sidebar and hides zero counts', () => {
+    renderSidebar({ expanded: true, counts: { 'tag:Label_1': 67, 'tag:Label_2': 0 } });
+    const work = screen.getByRole('button', { name: 'Work' }).closest('li')!;
+    expect(within(work).getByText('67')).toHaveAttribute('data-sidebar', 'menu-badge');
+    const travel = screen.getByRole('button', { name: 'Travel' }).closest('li')!;
+    expect(travel.querySelector('[data-sidebar="menu-badge"]')).toBeNull();
+  });
+
+  it('shows unread counts in the collapsed tags menu without changing navigation', async () => {
+    const user = userEvent.setup();
+    const { onSelectFolder } = renderSidebar({ counts: { 'tag:Label_1': 67, 'tag:Label_2': 0 } });
+    await user.click(screen.getByRole('button', { name: 'Tags' }));
+    const work = await screen.findByRole('menuitem', { name: /^Work/ });
+    expect(within(work).getByText('67')).toBeInTheDocument();
+    expect(screen.getByRole('menuitem', { name: 'Travel' })).not.toHaveTextContent('0');
+    await user.click(work);
+    expect(onSelectFolder).toHaveBeenCalledWith('tag:Label_1');
+  });
+
   it('makes the macOS sidebar chrome draggable without marking its buttons', () => {
     account.isMac = true;
     const { container } = renderSidebar();
@@ -103,7 +122,10 @@ describe('collapsed sidebar collections', () => {
     const trigger = screen.getByRole('button', { name: 'Tags' });
     expect(trigger).toHaveAttribute('data-active');
     await user.click(trigger);
-    expect(screen.getByRole('menuitem', { name: 'Work' })).toHaveAttribute('aria-current', 'page');
+    expect(await screen.findByRole('menuitem', { name: 'Work' })).toHaveAttribute(
+      'aria-current',
+      'page',
+    );
     await user.click(screen.getByRole('menuitem', { name: 'Travel' }));
     expect(onSelectFolder).toHaveBeenCalledWith('tag:Label_2');
     await waitFor(() => expect(screen.queryByRole('menu')).not.toBeInTheDocument());

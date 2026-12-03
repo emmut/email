@@ -115,7 +115,7 @@ function SidebarCollectionMenu({
 }: {
   label: string;
   icon: LucideIcon;
-  items: { id: string; name: string }[];
+  items: { id: string; name: string; count?: number }[];
   activeFolder: string;
   onSelectFolder: (id: string) => void;
   onCreate: () => void;
@@ -164,6 +164,11 @@ function SidebarCollectionMenu({
                     >
                       <Icon />
                       <span className="min-w-0 flex-1 break-words">{item.name}</span>
+                      {item.count ? (
+                        <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
+                          {item.count}
+                        </span>
+                      ) : null}
                       {item.id === activeFolder && <Check className="ml-auto" />}
                     </DropdownMenuItem>
                   ))}
@@ -242,6 +247,7 @@ export function MailSidebar({
       queryClient.invalidateQueries({
         queryKey: ['gmail', activeAccount?.id, 'tags'],
       });
+      queryClient.invalidateQueries({ queryKey: ['gmail', activeAccount?.id, 'counts'] });
       setNewTagOpen(false);
       setNewTagName('');
       onSelectFolder(tagFolderId(tag.id));
@@ -254,6 +260,7 @@ export function MailSidebar({
       queryClient.invalidateQueries({
         queryKey: ['gmail', activeAccount?.id, 'tags'],
       });
+      queryClient.invalidateQueries({ queryKey: ['gmail', activeAccount?.id, 'counts'] });
       queryClient.invalidateQueries({
         queryKey: ['gmail', activeAccount?.id, 'list'],
       });
@@ -448,6 +455,7 @@ export function MailSidebar({
               items={(tags ?? []).map((tag) => ({
                 id: tagFolderId(tag.id),
                 name: tag.name,
+                count: counts?.[tagFolderId(tag.id)],
               }))}
               activeFolder={activeFolder}
               onSelectFolder={onSelectFolder}
@@ -471,6 +479,7 @@ export function MailSidebar({
                           render={
                             <SidebarMenuButton
                               tooltip={tag.name}
+                              className={counts?.[folderId] ? 'pr-12' : undefined}
                               isActive={folderId === activeFolder}
                               onClick={() => onSelectFolder(folderId)}
                             >
@@ -489,6 +498,9 @@ export function MailSidebar({
                           </ContextMenuItem>
                         </ContextMenuContent>
                       </ContextMenu>
+                      {counts?.[folderId] ? (
+                        <SidebarMenuBadge>{counts[folderId]}</SidebarMenuBadge>
+                      ) : null}
                     </SidebarMenuItem>
                   );
                 })}

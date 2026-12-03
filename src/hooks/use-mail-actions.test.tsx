@@ -3,7 +3,7 @@ import { renderHook, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
 
-import { useMailActions } from '@/hooks/use-mail-actions';
+import { useMailActions, useTagActions } from '@/hooks/use-mail-actions';
 import type { Mail } from '@/components/mail/data';
 import { mail } from '@/test/fixtures';
 
@@ -17,6 +17,8 @@ const gmailApi = vi.hoisted(() => ({
   deleteMessage: vi.fn(),
   applyGmailActionToCache: vi.fn(),
   removeGmailFromCache: vi.fn(),
+  setMessageTag: vi.fn(),
+  applyGmailLabelChange: vi.fn(),
 }));
 
 const queue = vi.hoisted(() => ({
@@ -66,6 +68,64 @@ beforeEach(() => {
 });
 
 describe('useMailActions (Gmail)', () => {
+  it('updates all tag badges when reading mail from the inbox and rolls back on failure', async () => {
+    let reject!: (error: Error) => void;
+    gmailApi.markRead.mockImplementation(
+      () =>
+        new Promise((_, fail) => {
+          reject = fail;
+        }),
+    );
+    const { client, result } = setup();
+    client.setQueryData(LIST_KEY, [
+      mail({ id: 'm1', read: false, labelIds: ['INBOX', 'Label_1', 'Label_2'] }),
+    ]);
+    const counts = { inbox: 1, 'tag:Label_1': 3, 'tag:Label_2': 1 };
+    client.setQueryData(['gmail', 'g1', 'counts'], counts);
+    result.current.act('read', 'm1');
+    await waitFor(() =>
+      expect(client.getQueryData(['gmail', 'g1', 'counts'])).toEqual({
+        inbox: 0,
+        'tag:Label_1': 2,
+        'tag:Label_2': 0,
+      }),
+    );
+    reject(new Error('Google API 400: rejected'));
+    await waitFor(() => expect(client.getQueryData(['gmail', 'g1', 'counts'])).toEqual(counts));
+  });
+
+  it.each(['read', 'unread', 'archive', 'trash', 'delete'] as const)(
+    'keeps tag totals correct for %s from a tag folder',
+    async (action) => {
+      const { client, result } = setup();
+      client.removeQueries({ queryKey: LIST_KEY });
+      client.setQueryData(
+        ['gmail', 'g1', 'list', 'tag:Label_1', ''],
+        [mail({ id: 'm1', read: action === 'unread', labelIds: ['Label_1', 'Label_2'] })],
+      );
+      client.setQueryData(['gmail', 'g1', 'counts'], { 'tag:Label_1': 3, 'tag:Label_2': 2 });
+      result.current.act(action, 'm1');
+      const delta = action === 'read' || action === 'delete' ? -1 : action === 'unread' ? 1 : 0;
+      await waitFor(() =>
+        expect(
+          gmailApi[
+            {
+              read: 'markRead',
+              unread: 'markUnread',
+              archive: 'archiveMessage',
+              trash: 'trashMessage',
+              delete: 'deleteMessage',
+            }[action] as keyof typeof gmailApi
+          ],
+        ).toHaveBeenCalled(),
+      );
+      expect(client.getQueryData(['gmail', 'g1', 'counts'])).toEqual({
+        'tag:Label_1': 3 + delta,
+        'tag:Label_2': 2 + delta,
+      });
+    },
+  );
+
   it('marks read optimistically and calls the API', async () => {
     const { client, result } = setup();
     result.current.act('read', 'm1');
@@ -173,6 +233,20 @@ describe('useMailActions (Gmail)', () => {
     });
     expect(queue.queueGmailAction).not.toHaveBeenCalled();
     expect(gmailApi.removeGmailFromCache).toHaveBeenCalledWith('m1', 'g1');
+  });
+});
+
+describe('useTagActions', () => {
+  it('refreshes unread totals after tagging or untagging a message', async () => {
+    const { client } = setup();
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    );
+    const { result } = renderHook(() => useTagActions(), { wrapper });
+    result.current.toggle('m1', { id: 'Label_1', name: 'Work' }, true);
+    await waitFor(() =>
+      expect(client.getQueryState(['gmail', 'g1', 'counts'])?.isInvalidated).toBe(true),
+    );
   });
 });
 
